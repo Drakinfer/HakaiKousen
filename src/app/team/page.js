@@ -34,7 +34,7 @@ export default function LibraryPage() {
         <div className="h-full flex flex-col gap-3">
           <header className="flex items-center justify-between">
             <h1 className="text-xl sm:text-2xl font-semibold">
-              L'équipe Hakai Kousen
+              L&apos;équipe Hakai Kousen
             </h1>
           </header>
 

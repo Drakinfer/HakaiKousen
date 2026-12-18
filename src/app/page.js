@@ -65,7 +65,7 @@ export default function Home() {
           {descriptions && (
             <div className="w-full p-3">
               {descriptions.map((desc) => (
-                <div className="mt-3">
+                <div key={desc.id} className="mt-3">
                   {desc.title && (
                     <p className="text-m font-semibold">{desc.title}</p>
                   )}

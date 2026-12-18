@@ -15,23 +15,23 @@ export default function LegalNoticePage() {
             Conformément aux dispositions des Articles 6-III et 19 de la Loi
             n°2004-575 du 21 juin 2004 pour la Confiance dans l’économie
             numérique, dite L.C.E.N., il est porté à la connaissance des
-            utilisateurs et visiteurs, ci-après l' "Utilisateur", du site
-            hakaikousen.app , ci-après le "Site", les présentes mentions
+            utilisateurs et visiteurs, ci-après l&apos; &quot;Utilisateur&quot;, du site
+            hakaikousen.app , ci-après le &quot;Site&quot;, les présentes mentions
             légales. La connexion et la navigation sur le Site par l’Utilisateur
             implique acceptation intégrale et sans réserve des présentes
             mentions légales. Ces dernières sont accessibles sur le Site à la
             rubrique « Mentions légales ».
           </p>
           <p className="mb-1">
-            <span className="font-semibold">ARTICLE 1 - L'EDITEUR</span>
+            <span className="font-semibold">ARTICLE 1 - L&apos;EDITEUR</span>
           </p>
           <p className="mb-1">
-            L'édition du Site est assurée par Alexis "Drakinfer" CHAUVEAU
-            ci-après l' "Editeur". Adresse e-mail : chauveau.alexis@hotmail.fr.
+            L&apos;édition du Site est assurée par Alexis &quot;Drakinfer&quot; CHAUVEAU
+            ci-après l&apos; &quot;Editeur&quot;. Adresse e-mail : chauveau.alexis@hotmail.fr.
             Téléphone : 0677026844.
           </p>
           <p className="mb-1">
-            <span className="font-semibold">ARTICLE 2 - L'HEBERGEUR</span>
+            <span className="font-semibold">ARTICLE 2 - L&apos;HEBERGEUR</span>
           </p>
           <p className="mb-1">
             Ce site est hébergé par la société Vercel Inc., située 340 S Lemon
@@ -44,7 +44,7 @@ export default function LegalNoticePage() {
             Le Site est accessible en tout endroit, 7j/7, 24h/24 sauf cas de
             force majeure, interruption programmée ou non et pouvant découlant
             d’une nécessité de maintenance. En cas de modification, interruption
-            ou suspension du Site, l'Editeur ne saurait être tenu responsable.
+            ou suspension du Site, l&apos;Editeur ne saurait être tenu responsable.
           </p>
           <p className="mb-1">
             <span className="font-semibold">
@@ -52,13 +52,13 @@ export default function LegalNoticePage() {
             </span>
           </p>
           <p className="mb-1">
-            Le Site assure à l'Utilisateur une collecte et un traitement
-            d'informations personnelles dans le respect de la vie privée
+            Le Site assure à l&apos;Utilisateur une collecte et un traitement
+            d&apos;informations personnelles dans le respect de la vie privée
             conformément à la loi n°78-17 du 6 janvier 1978 relative à
-            l'informatique, aux fichiers et aux libertés. En vertu de la loi
-            Informatique et Libertés, en date du 6 janvier 1978, l'Utilisateur
-            dispose d'un droit d'accès, de rectification, de suppression et
-            d'opposition de ses données personnelles. L'Utilisateur exerce ce
+            l&apos;informatique, aux fichiers et aux libertés. En vertu de la loi
+            Informatique et Libertés, en date du 6 janvier 1978, l&apos;Utilisateur
+            dispose d&apos;un droit d&apos;accès, de rectification, de suppression et
+            d&apos;opposition de ses données personnelles. L&apos;Utilisateur exerce ce
             droit : · via son espace personnel ; Toute utilisation,
             reproduction, diffusion, commercialisation, modification de toute ou
             partie du Site, sans autorisation de l’Editeur est prohibée et
