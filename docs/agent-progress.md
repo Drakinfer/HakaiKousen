@@ -36,3 +36,9 @@ Objectif de la session sur `feat/agent` — vérifier la configuration de l’ag
 - `npm run lint` réussit (code 0). Aucune erreur et 38 avertissements inchangés par catégorie (23 images, 13 dépendances de hooks, 2 textes alternatifs).
 - `git diff --check` réussit. La comparaison avec HEAD après décodage des entités et retrait des deux clés confirme que le reste des six fichiers est identique. Aucun test visuel en navigateur.
 - Journal mis à jour. Modifications Git préexistantes préservées. Aucun changement Prisma ou de base, aucun commit ni push. Les avertissements restent hors périmètre pour une éventuelle tâche distincte.
+
+## Ticket 55 sur `agent/trello-55`
+
+- À la vérification initiale, les liens précédent et suivant de la fiche admin ouvraient tous deux le Pokédex public. Dans `src/app/admin/pokemons/[id]/page.js`, ils ouvrent désormais `/admin/pokemons/[id]` avec l’identifiant du Pokémon voisin. Les liens publics restent identiques à HEAD.
+- Les assertions locales sur les quatre destinations avec des identifiants fictifs et `git diff --check` réussissent. ESLint sur les deux fiches signale 0 erreur et 10 avertissements préexistants. Aucune opération sur la base de données.
+- Étapes restantes. Le worker vérifiera le lint indépendamment. La validation visuelle dans le navigateur reste manuelle.
