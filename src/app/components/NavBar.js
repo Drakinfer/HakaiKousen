@@ -83,9 +83,9 @@ const NavBar = () => {
                 {isAdmin && (
                   <>
                     <Link href="/admin/library">Livres</Link>
-                    <Link href="/admin/homePage">Page d'accueil</Link>
+                    <Link href="/admin/homePage">Page d&apos;accueil</Link>
                     <Link href="/admin/users">Utilisateurs</Link>
-                    <Link href="/admin/teams">L'équipe HK</Link>
+                    <Link href="/admin/teams">L&apos;équipe HK</Link>
                   </>
                 )}
               </div>
@@ -105,7 +105,7 @@ const NavBar = () => {
           </>
         ) : (
           <>
-            <Link href="/register">S'inscrire</Link>
+            <Link href="/register">S&apos;inscrire</Link>
             <Link href="/login">
               <LogIn />
             </Link>

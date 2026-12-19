@@ -11,6 +11,7 @@ export default function Forms({ forms }) {
         {forms.map((form) => {
           return (
             <div
+              key={form.id}
               className={`border-${form.pokemon.type?.name.toLowerCase()} rounded-lg p-2`}
             >
               <Link href={`/pokemons/${form.pokemon.id}`}>
