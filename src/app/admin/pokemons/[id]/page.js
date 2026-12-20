@@ -289,7 +289,7 @@ export default function PokemonPage() {
                 }`}
               >
                 <Link
-                  href={`/pokemons/${previousPokemon.id}`}
+                  href={`/admin/pokemons/${previousPokemon.id}`}
                   className="text-center block"
                 >
                   <img
@@ -349,7 +349,7 @@ export default function PokemonPage() {
                 } mr-1 ml-1 text-sm`}
               >
                 <Link
-                  href={`/pokemons/${nextPokemon.id}`}
+                  href={`/admin/pokemons/${nextPokemon.id}`}
                   className="text-center block"
                 >
                   <img
