@@ -1,6 +1,6 @@
 // Pure orchestration; injected side effects permit offline tests.
 import assert from 'node:assert/strict';
-import { ID, SHA, LIST, REPO, checkCard, assertJob, checkFiles, queuePlan, inspectVercel } from './trello-queue-core.mjs';
+import { ID, SHA, LIST, REPO, checkCard, assertJob, checkFiles, queuePlan, inspectVercel, BLOCKER_LABELS, FAILURE_LABELS, knownBlocker, validationFailure, validationError, verifiedLintRules } from './trello-queue-core.mjs';
 
 const fail = msg => { throw Error(msg); };
 export const BATCH_ID = /^\d{8}-\d{6}-[a-f0-9]{6}$/;
@@ -24,6 +24,11 @@ export function assertBatch(b) {
   if(b.publication && (!Number.isSafeInteger(b.publication.pr)||b.publication.pr<1||
       b.publication.url!=='https://github.com/'+REPO+'/pull/'+b.publication.pr||
       !['pending','success','failure'].includes(b.publication.status))) fail('Publication inattendue.');
+  if(b.reconciliation){
+    const r=b.reconciliation;
+    if(r.method!=='explicit-squash'||r.pr!==b.publication?.pr||r.head!==b.head||r.base!==b.base||
+        !SHA.test(r.commit||'')||!SHA.test(r.tree||''))fail('Preuve de réconciliation incohérente.');
+  }
   return b;
 }
 export function batchPr(p,b) {
@@ -34,6 +39,20 @@ export function batchPr(p,b) {
       b.publication&&b.publication.pr!==p.number) fail('PR différente du lot : intervention manuelle.');
   return p;
 }
+// Exception explicite pour un lot déjà squashé, jamais utilisée en mode automatique.
+export function squashEvidence(b,p,{parents,originalTree,mergedTree}={}) {
+  assertBatch(b);batchPr(p,b);
+  const sha=p?.mergeCommit?.oid;
+  if(b.phase!=='review'||b.publication?.status!=='success'||p?.state!=='MERGED'||
+      p.number!==b.publication.pr||!SHA.test(sha||'')||sha===b.head)
+    fail('Lot ou fusion non éligible à la réconciliation squash.');
+  if(!Array.isArray(parents)||parents.length!==2||parents[0]!==sha||parents[1]!==b.base)
+    fail('Le commit squash ne part pas exactement de la base du lot.');
+  if(!SHA.test(originalTree||'')||originalTree!==mergedTree)
+    fail('Contenu du commit squash différent du lot : réconciliation interdite.');
+  return {method:'explicit-squash',pr:p.number,commit:sha,head:b.head,base:b.base,tree:originalTree};
+}
+
 const localComplete = new Set(['committed','already-fixed','blocked']);
 function journal(b,d,phase,extra={}) {
   Object.assign(b,extra,{phase,updatedAt:new Date().toISOString()});
@@ -67,6 +86,41 @@ export function resumableOpen(b) {
   // If a task was interrupted mid-effect, do not infer success or relaunch Codex.
   return b.tickets.every(t=>localComplete.has(t.phase));
 }
+// Comments use only fixed labels, verified IDs and controlled numeric/enum values.
+export function blockedComment(t, {state,quota=false}={}) {
+  const v=t.validation||{};
+  const code=Object.hasOwn(FAILURE_LABELS,v.code)?v.code:'VALIDATION_UNCERTAIN';
+  const blocker=knownBlocker(t.codex?.blockerCode);
+  const lines=[
+    '[Agent IA] Ticket #'+t.idShort+' bloqué — lot '+t.batchId,
+    'Cause : '+FAILURE_LABELS[code]+' ('+code+').',
+  ];
+  if(code==='CODEX_BLOCKED'&&blocker&&blocker!=='none')lines.push('Motif déclaré par Codex : '+BLOCKER_LABELS[blocker]);
+  if(Number.isInteger(t.codex?.exitCode))lines.push('Code de sortie Codex : '+t.codex.exitCode+'.');
+  const status=t.codex?.reportStatus;
+  if(['ready','already_fixed','blocked'].includes(status))lines.push('Rapport Codex : '+status+'.');
+  lines.push('ESLint : '+(v.lintOk===true?'réussi':v.lintOk===false?'échoué':'non exécuté ou résultat non confirmé')+'.');
+  const rules=verifiedLintRules(v.lintRules);
+  if(rules.length)lines.push('Règles ESLint identifiées : '+rules.join(', ')+'.');
+  if(state==='manual')lines.push('Modifications : sauvegarde ou intégrité non confirmée. Ne rien supprimer.');
+  else if(state==='stash'&&SHA.test(t.stash||''))lines.push('Modifications : sauvegarde Git locale vérifiée (stash '+t.stash+').');
+  else if(state==='clean')lines.push('Modifications : aucune modification Git à sauvegarder ; worktree vérifié propre.');
+  else lines.push('Modifications : état à vérifier.');
+  lines.push('Aucun commit validé par le worker pour ce ticket.');
+  if(state==='manual')lines.push('Suite : arrêt du lot ; intervention manuelle nécessaire avant toute reprise.');
+  else if(quota)lines.push('Suite : lot suspendu ; attendre le retour du quota, puis réarmer manuellement.');
+  else if(code==='CODEX_BLOCKED'){
+    const action=['api','data','security','dependencies','configuration'].includes(blocker)
+      ? 'traiter manuellement ce besoin hors périmètre UI.'
+      : blocker==='clarification'?'compléter les critères et préparer une nouvelle carte.'
+      :'consulter le rapport local et corriger la cause avant une nouvelle carte.';
+    lines.push('Suite : '+action+' Le lot peut continuer.');
+  }else if(code==='LINT_FAILED')lines.push('Suite : examiner et corriger les erreurs ESLint ; le lot peut continuer.');
+  else lines.push('Suite : examiner le journal et corriger la cause ; le lot peut continuer.');
+  lines.push('Détails locaux : --status et queue-'+t.cardId+'-result.json dans le dossier HakaiKousenAgent de LOCALAPPDATA (si le rapport existe). Aucun nouvel essai automatique de cette carte.');
+  return lines.join('\n');
+}
+
 async function develop(b,c,d) {
   const current=checkCard(await d.api.read(c.id));
   if(current.idList!==LIST.ready||current.id!==c.id||current.idShort!==c.idShort||
@@ -77,15 +131,16 @@ async function develop(b,c,d) {
   await d.api.move(c.id,LIST.ready,LIST.running);
   ticket(b,t,d,'running');
   const r=await d.codex(t,current);
-  ticket(b,t,d,'validating',{codex:{ok:r.ok===true,quota:r.quota===true,usage:r.usage||null,reportStatus:r.report?.status||null}});
+  ticket(b,t,d,'validating',{codex:{ok:r.ok===true,quota:r.quota===true,usage:r.usage||null,reportStatus:r.report?.status||null,blockerCode:knownBlocker(r.report?.blockerCode),exitCode:Number.isInteger(r.code)?r.code:null}});
   if(r.quota){b.quota=true;d.save(b);}
   if(r.signal||r.code===null){
-    ticket(b,t,d,'backing-up',{manualRecovery:true});
-    await finish(b,t,d,'blocked',LIST.blocked,'[Agent IA] Interruption technique : travail conservé en place, vérification manuelle requise.');
+    ticket(b,t,d,'backing-up',{manualRecovery:true,validation:validationFailure('INTERRUPTED')});
+    await finish(b,t,d,'blocked',LIST.blocked,blockedComment(t,{state:'manual',quota:r.quota}));
     fail('Fin de processus Codex incertaine : aucune reprise automatique.');
   }
   let v;
-  try{v=d.validate(t,r);}catch{v={ok:false,reason:'Diff, lint ou périmètre non validé.'};}
+  try{v=d.validate(t,r);}catch(error){v=validationError(error);}
+  if(r.quota)v=validationFailure('QUOTA');
   if(r.quota||!v.ok){
     ticket(b,t,d,'backing-up',{validation:v});
     let stash;
@@ -93,11 +148,11 @@ async function develop(b,c,d) {
     catch{
       // Do not touch the dirty files; if Trello is reachable, identify the block.
       ticket(b,t,d,'backing-up',{manualRecovery:true});
-      await finish(b,t,d,'blocked',LIST.blocked,'[Agent IA] Échec : travail local préservé en place, récupération manuelle nécessaire. Aucun push.');
+      await finish(b,t,d,'blocked',LIST.blocked,blockedComment(t,{state:'manual',quota:r.quota}));
       fail('Récupération manuelle du worktree requise.');
     }
     ticket(b,t,d,'backing-up',{stash:stash||null});
-    await finish(b,t,d,'blocked',LIST.blocked,'[Agent IA] Ticket bloqué ; aucun commit pour ce ticket. '+(stash?'Sauvegarde Git locale : '+stash+'. ':'')+(r.quota?'Quota atteint, lot suspendu.':'Le lot peut continuer.'));
+    await finish(b,t,d,'blocked',LIST.blocked,blockedComment(t,{state:stash?'stash':'clean',quota:r.quota}));
     return;
   }
   if(v.alreadyFixed){d.verify(b);ticket(b,t,d,'already-fixed',{validation:v});return;}
@@ -118,7 +173,7 @@ async function notify(b,d,success){
     const p=b.publication;
     const message='[Agent IA] Lot '+b.id+'. '+(t.sha?'Commit : '+t.sha+'. Lint validé. ':'Déjà corrigé selon la vérification locale ; aucun commit. ')+
       (p?'PR : '+p.url+'. Vercel : '+p.status+'. '+(p.buildUrl?'Déploiement : '+p.buildUrl+'. ':''):'Aucun push ni PR. ')+
-      'Validation fonctionnelle et fusion manuelles.';
+      (success?'Validation fonctionnelle et fusion manuelles.':'Build Preview en échec. Ne pas fusionner la PR. Consulter le déploiement Vercel ; résolution manuelle du lot requise.');
     await finish(b,t,d,phase,dest,message);
   }
   return true;
