@@ -8,7 +8,7 @@ import { LIST, REPO, SHA, DONE, queuePlan, checkFiles, checkTextDiff, inspectVer
 import { ROOT, WORKTREE, PILOT_CARD, localDir, jsonFile, loadAuth, createApi, git, gh, verifyDirs, clean, noEnv,
   codexEntry, runCodex, lint, changes, validate, commit, zlist, sameFiles, codexEnv, stamp, listJobs, lockDir,
   pilotLock, acquire, selfTest as oldTests } from './trello-queue-worker.mjs';
-import { BATCH_ID, assertBatch, batchPr, terminal, resumableOpen, advance } from './trello-batch-core.mjs';
+import { BATCH_ID, assertBatch, batchPr, terminal, resumableOpen, advance, squashEvidence } from './trello-batch-core.mjs';
 import { selfTest } from './trello-batch-test.mjs';
 
 const fail=message=>{throw Error(message);};
@@ -119,17 +119,34 @@ function backup(t){
   if(!sameFiles([...new Set([...tracked,...untracked])],files))fail('Sauvegarde incomplète : ne pas poursuivre.');
   clean();return sha;
 }
-function merged(p,b){
+function merged(p,b,explicitSquash=false){
   const sha=p.mergeCommit?.oid;
   if(!SHA.test(sha||''))fail('Commit de fusion non vérifié.');
   checkRoot();
   git(['fetch','--no-tags','--no-recurse-submodules','origin','refs/heads/dev:refs/remotes/origin/dev'],ROOT);
   git(['merge-base','--is-ancestor',sha,'refs/remotes/origin/dev'],ROOT);
-  // A merge commit is required to preserve ticket SHAs for individual revert.
-  git(['merge-base','--is-ancestor',b.head,sha],ROOT);
+  let evidence=null;
+  if(explicitSquash){
+    // Validate the original local commit chain and exact content of the merged commit.
+    verify(b);
+    evidence=squashEvidence(b,p,{
+      parents:git(['rev-list','--parents','-n','1',sha],ROOT).split(/\s+/),
+      originalTree:git(['rev-parse',b.head+'^{tree}'],ROOT),
+      mergedTree:git(['rev-parse',sha+'^{tree}'],ROOT),
+    });
+  }else{
+    // Default remains strict: ticket SHAs must be preserved in the merged history.
+    git(['merge-base','--is-ancestor',b.head,sha],ROOT);
+  }
   const statuses=JSON.parse(gh(['api','--hostname','github.com','repos/'+REPO+'/commits/'+sha+'/status']));
   if(statuses.sha!==sha||!Array.isArray(statuses.statuses))fail('Statut du commit dev non vérifiable.');
-  return inspectVercel(statuses.statuses.map(s=>({__typename:'StatusContext',context:s.context,state:String(s.state).toUpperCase(),targetUrl:s.target_url}))).status;
+  const result=inspectVercel(statuses.statuses.map(s=>({__typename:'StatusContext',context:s.context,state:String(s.state).toUpperCase(),targetUrl:s.target_url})));
+  if(evidence&&result.status==='success'){
+    // Keep an auditable record BEFORE Trello cards can move to Done. Never modify old ticket SHAs.
+    b.reconciliation={...evidence,checkedAt:stamp(),buildUrl:result.buildUrl};
+    save(b);console.log('Réconciliation squash : contenu identique, PR fusionnée sur dev, Vercel réussi.');
+  }
+  return result.status;
 }
 function newBatch(){
   clean();checkLegacy();const base=syncDev();login();
@@ -145,8 +162,10 @@ function newBatch(){
 const pause=async(ms,stop)=>{for(let i=0;i<ms&&!stop();i+=1000)await sleep(1000);};
 async function main(){
   const [mode='--help',...rest]=process.argv.slice(2);
-  if(rest.length||!['--help','--self-test','--plan','--preflight','--status','--run-once','--resume','--watch','--request-stop','--ack-quota'].includes(mode))fail('Option inconnue.');
-  if(mode==='--help')return console.log('Lots Trello : --self-test | --plan | --preflight | --status | --run-once | --resume | --watch | --request-stop | --ack-quota');
+  if(mode==='--reconcile-squash'){
+    if(rest.length!==1||!BATCH_ID.test(rest[0]))fail('Usage : --reconcile-squash <identifiant-lot>');
+  }else if(rest.length||!['--help','--self-test','--plan','--preflight','--status','--run-once','--resume','--watch','--request-stop','--ack-quota'].includes(mode))fail('Option inconnue.');
+  if(mode==='--help')return console.log('Lots Trello : --self-test | --plan | --preflight | --status | --run-once | --resume | --watch | --request-stop | --ack-quota | --reconcile-squash <identifiant-lot>');
   if(mode==='--self-test'){await oldTests();return selfTest();}
   if(process.platform!=='win32')fail('Ce worker utilise le compte Windows local.');
   if(mode==='--status'){
@@ -184,7 +203,7 @@ async function main(){
   try{
     fs.writeFileSync(path.join(lockDir(),'owner.json'),JSON.stringify({pid:process.pid,at:stamp(),mode:'batch'}),'utf8');
     const stop=()=>stopped||fs.existsSync(marker());
-    const d={api,save,known,stop,log:console.log,verify,validate,commit,backup,lint,inspect,merged,
+    const d={api,save,known,stop,log:console.log,verify,validate,commit,backup,lint,inspect,merged:(p,b)=>merged(p,b,mode==='--reconcile-squash'),
       codex:(t,c)=>runCodex(login(),t,c),
       push:b=>{verify(b);const s=inspect(b);if(s.dev!==b.base||s.remoteSha||s.pr)fail('État distant changé avant push.');
         git(['push','--no-follow-tags','origin',b.head+':refs/heads/'+b.branch]);},
@@ -192,6 +211,18 @@ async function main(){
         const body='Lot '+b.id+' — un commit par ticket. Validation fonctionnelle et fusion manuelles (merge commit, pas squash).\n\n'+
           b.tickets.filter(t=>t.sha).map(t=>'- Trello #'+t.idShort+' : '+t.cardId+' — '+t.sha).join('\n');
         gh(['pr','create',...repoArg,'--base','dev','--head',b.branch,'--title','HakaiKousen — lot Trello '+b.id,'--body',body]);}};
+    if(mode==='--reconcile-squash'){
+      const b=activeBatch();
+      if(!b||b.id!==rest[0]||b.phase!=='review'||b.quota||b.publication?.status!=='success')
+        fail('Seul le lot actif en revue, explicitement identifié, peut être réconcilié.');
+      checkRoot();verify(b);
+      const p=inspect(b).pr;
+      if(!p||p.state!=='MERGED')fail('PR du lot non fusionnée : aucune réconciliation.');
+      if(stop())return;
+      // This call cannot develop, commit, push or create a PR: phase must be review.
+      await advance(b,{...d,codex:()=>fail('Codex interdit pendant la réconciliation.'),commit:()=>fail('Commit interdit.'),push:()=>fail('Push interdit.'),createPr:()=>fail('Création de PR interdite.')});
+      console.log('Lot : '+b.id+' ('+b.phase+').');return;
+    }
     do{
       if(stop())break;
       let b=activeBatch();

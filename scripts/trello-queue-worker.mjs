@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import { BOARD, LIST, REPO, ID, SHA, DONE, checkCard, queuePlan, branchOf,
-  assertJob, jobDocPath, checkFiles, checkTextDiff, checkPr, develop, publish, coreSelfTest } from './trello-queue-core.mjs';
+  assertJob, jobDocPath, checkFiles, checkTextDiff, checkPr, develop, publish, coreSelfTest, BLOCKER_LABELS, knownBlocker, validationFailure, validationError, safeLintRules } from './trello-queue-core.mjs';
 
 const ROOT = 'G:\\Hakaikousen\\HakaiKousen';
 const WORKTREE = 'G:\\Hakaikousen\\HakaiKousenAgent';
@@ -21,11 +21,12 @@ const schema = {
   type: 'object',
   properties: {
     status: { type: 'string', enum: ['ready', 'already_fixed', 'blocked'] },
+    blockerCode: { type: 'string', enum: Object.keys(BLOCKER_LABELS) },
     summary: { type: 'string' },
     tests: { type: 'array', items: { type: 'string' } },
     limitations: { type: 'array', items: { type: 'string' } },
   },
-  required: ['status', 'summary', 'tests', 'limitations'],
+  required: ['status', 'blockerCode', 'summary', 'tests', 'limitations'],
   additionalProperties: false,
 };
 
@@ -122,19 +123,21 @@ function createPrompt(job, card) {
     'Ne lance pas de serveur, build, migration, npm install, npm audit fix ni test nécessitant une base. Aucun changement de scripts, dépendances, configuration ou AGENTS.md.',
     'Vérifie les critères statiquement et les tests locaux pertinents sans base. Le worker vérifiera indépendamment le lint.',
     'Réponds au format demandé. Si déjà corrigé sans aucun changement nécessaire, already_fixed. Si hors périmètre, blocked.',
+    'Renseigne blockerCode : none si ready/already_fixed ; sinon choisis la cause principale parmi api, data, security, dependencies, configuration, clarification, reproduction, technical ou other. Décris la raison détaillée et les limites dans summary/limitations, conservés localement. Ne mets aucun secret dans le rapport.',
     '--- DONNÉES DU TICKET ---',
     JSON.stringify({ title: card.name, description: card.desc }),
   ].join('\n');
 }
 function reportIsValid(r) {
   return r && schema.properties.status.enum.includes(r.status) &&
+    knownBlocker(r.blockerCode)!==null && (r.status==='blocked'?r.blockerCode!=='none':r.blockerCode==='none') &&
     typeof r.summary === 'string' && Array.isArray(r.tests) &&
     Array.isArray(r.limitations) && [...r.tests, ...r.limitations].every(s => typeof s === 'string');
 }
 function safeReport(r) {
   // Rapport local uniquement. Aucun texte généré n'est envoyé automatiquement à Trello.
   const limit = s => s.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 1000);
-  return { status: r.status, summary: limit(r.summary),
+  return { status: r.status, blockerCode: r.blockerCode, summary: limit(r.summary),
     tests: r.tests.slice(0, 15).map(limit), limitations: r.limitations.slice(0, 15).map(limit) };
 }
 async function runCodex(entry, job, card) {
@@ -350,17 +353,23 @@ function changes(job, { allowStaged=false, forBackup=false }={}) {
       checkTextDiff(raw.toString('utf8').split(/\r?\n/).map(x=>'+'+x).join('\n'));
     }
   }
-  if(!forBackup) git(['diff','--check','HEAD']);
+  if(!forBackup){try{git(['diff','--check','HEAD']);}catch{fail('Contrôle Git diff --check non validé.');}}
   checkTextDiff(git(['diff','--no-ext-diff','--no-textconv','--unified=0','HEAD']));
   return files;
 }
-function lint() {
+function lintOutcome() {
+  // No raw lint output is written to the journal or sent to Trello.
   try {
-    command(process.execPath,[path.join(WORKTREE,'node_modules','next','dist','bin','next'),'lint'],
-      {cwd:WORKTREE,timeout:180000,maxBuffer:8*1024*1024},'Lint non validé.');
-    return true;
-  } catch{return false;}
+    const result=spawnSync(process.execPath,[path.join(WORKTREE,'node_modules','next','dist','bin','next'),'lint'],{
+      cwd:WORKTREE,timeout:180000,maxBuffer:8*1024*1024,encoding:'utf8',windowsHide:true,
+      stdio:['ignore','pipe','pipe'],env:safeEnv(),
+    });
+    if(result.error||result.signal||result.status===null)return validationFailure('LINT_UNCERTAIN',{lintOk:null});
+    if(result.status!==0)return validationFailure('LINT_FAILED',{lintOk:false,lintRules:safeLintRules(String(result.stdout||'')+'\n'+String(result.stderr||''))});
+    return {ok:true,lintOk:true};
+  }catch{return validationFailure('LINT_UNCERTAIN',{lintOk:null});}
 }
+function lint(){return lintOutcome().ok;}
 function fingerprint(files) {
   const h=createHash('sha256');
   for(const name of [...files].sort()) {
@@ -370,16 +379,25 @@ function fingerprint(files) {
   return h.digest('hex');
 }
 function validate(job,result) {
-  if(!result.ok||result.quota||result.report?.status==='blocked') return {ok:false,reason:'Codex bloqué ou quota atteint.'};
-  const files=changes(job);
-  if(result.report?.status==='already_fixed'){
-    if(files.length||!lint()||changes(job).length) return {ok:false,reason:'already_fixed incompatible avec les modifications ou le lint.'};
-    return {ok:true,alreadyFixed:true,files:[]};
-  }
-  checkFiles(files,job);
-  const before=fingerprint(files);
-  if(result.report?.status!=='ready'||!lint()||!sameFiles(changes(job),files)||fingerprint(files)!==before) return {ok:false,reason:'Lint ou diff non validé.'};
-  return {ok:true,files,lintOk:true,fingerprint:before};
+  if(result.quota)return validationFailure('QUOTA');
+  if(!result.ok)return validationFailure('CODEX_FAILED');
+  if(result.report?.status==='blocked')return validationFailure('CODEX_BLOCKED');
+  try{
+    const files=changes(job);
+    if(result.report?.status==='already_fixed'){
+      if(files.length)return validationFailure('ALREADY_FIXED_DIFF');
+      const l=lintOutcome();if(!l.ok)return l;
+      if(changes(job).length)return validationFailure('DIFF_CHANGED',{lintOk:true});
+      return {ok:true,alreadyFixed:true,files:[],lintOk:true};
+    }
+    if(result.report?.status!=='ready')return validationFailure('CODEX_FAILED');
+    if(!files.length)return validationFailure('NO_DIFF');
+    checkFiles(files,job);
+    const before=fingerprint(files);
+    const l=lintOutcome();if(!l.ok)return l;
+    if(!sameFiles(changes(job),files)||fingerprint(files)!==before)return validationFailure('DIFF_CHANGED',{lintOk:true});
+    return {ok:true,files,lintOk:true,fingerprint:before};
+  }catch(e){return validationError(e);}
 }
 function commit(job,expected) {
   const files=changes(job);

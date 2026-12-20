@@ -16,6 +16,73 @@ export const SHA = /^[a-f0-9]{40}$/;
 export const DONE = new Set(['review-remote', 'review-local', 'blocked-local', 'blocked-remote']);
 const fail = msg => { throw Error(msg); };
 
+// Public diagnostics are a fixed vocabulary, not arbitrary model or tool output.
+export const BLOCKER_LABELS = Object.freeze({
+  none: 'Aucun blocage déclaré.',
+  api: 'Le ticket nécessite une modification API ou serveur hors périmètre UI.',
+  data: 'Le ticket nécessite une opération sur les données, Prisma ou la base.',
+  security: 'Le ticket concerne l’authentification, les rôles ou la sécurité.',
+  dependencies: 'Le ticket nécessite une installation ou modification de dépendances.',
+  configuration: 'Le ticket nécessite une modification de configuration ou de services externes.',
+  clarification: 'Les critères ou le comportement attendu nécessitent une précision.',
+  reproduction: 'Le comportement demandé n’a pas pu être reproduit en local.',
+  technical: 'Une difficulté technique empêche une correction vérifiable.',
+  other: 'Codex a déclaré un blocage sans catégorie plus précise.',
+});
+export const FAILURE_LABELS = Object.freeze({
+  QUOTA: 'Quota ou limite de requêtes Codex détecté.',
+  INTERRUPTED: 'Fin du processus Codex incertaine ou interrompue.',
+  CODEX_FAILED: 'Codex n’a pas fourni une exécution réussie et un rapport final vérifiable.',
+  CODEX_BLOCKED: 'Codex a déclaré le ticket bloqué.',
+  NO_DIFF: 'Aucune modification de source à committer malgré un rapport ready.',
+  ALREADY_FIXED_DIFF: 'Codex a annoncé un ticket déjà corrigé mais des modifications existent.',
+  LINT_FAILED: 'ESLint n’a pas réussi le contrôle.',
+  LINT_UNCERTAIN: 'Le résultat du lint n’a pas pu être confirmé (erreur technique ou délai).',
+  DIFF_SCOPE: 'Des fichiers modifiés sont hors périmètre UI autorisé.',
+  SENSITIVE_DIFF: 'Un contrôle du diff a détecté un indice sensible ; publication interdite.',
+  DIFF_STRUCTURE: 'Le diff contient une suppression, un renommage, un type de fichier ou un staging interdit.',
+  DIFF_CHECK: 'Le contrôle Git diff --check n’a pas été validé.',
+  DIFF_CHANGED: 'Les modifications ont changé pendant la validation.',
+  VALIDATION_UNCERTAIN: 'Le contrôle du worktree ou du diff n’a pas pu être confirmé.',
+});
+const LINT_RULES = [
+  'react/no-unescaped-entities','react/jsx-key','react-hooks/exhaustive-deps','react-hooks/rules-of-hooks',
+  '@next/next/no-img-element','@next/next/no-html-link-for-pages','jsx-a11y/alt-text','no-unused-vars',
+  'no-undef','no-unreachable','no-duplicate-case','no-dupe-keys','no-constant-condition',
+  'import/no-unresolved','import/no-duplicates',
+];
+export function knownBlocker(value) {
+  return typeof value==='string' && Object.hasOwn(BLOCKER_LABELS,value) ? value : null;
+}
+export function validationFailure(code,extra={}) {
+  const safe=Object.hasOwn(FAILURE_LABELS,code)?code:'VALIDATION_UNCERTAIN';
+  return {ok:false,code:safe,reason:FAILURE_LABELS[safe],...extra};
+}
+export function validationError(error) {
+  // Match only the messages emitted by our guards. Never expose error.message itself.
+  const messages = new Map([
+    ['Diff hors périmètre UI : validation humaine requise.','DIFF_SCOPE'],
+    ['Indice de changement sensible ou d’identifiant : publication automatique interdite.','SENSITIVE_DIFF'],
+    ['Staging non autorisé par Codex.','DIFF_STRUCTURE'],
+    ['Suppression, renommage ou changement de type : revue manuelle.','DIFF_STRUCTURE'],
+    ['Type, taille ou chemin de fichier interdit.','DIFF_STRUCTURE'],
+    ['Chemin avec espace ambigu.','DIFF_STRUCTURE'],
+    ['Fichier binaire interdit.','DIFF_STRUCTURE'],
+    ['Contrôle Git diff --check non validé.','DIFF_CHECK'],
+  ]);
+  return validationFailure(messages.get(error?.message)||'VALIDATION_UNCERTAIN');
+}
+export function safeLintRules(output) {
+  // Only rule IDs in this fixed list can leave the local machine. No source lines, paths or arbitrary text.
+  if(typeof output!=='string')return [];
+  const lines=output.split(/\r?\n/).filter(line=>/\bError:\s/.test(line));
+  return LINT_RULES.filter(rule=>lines.some(line=>line.trimEnd().endsWith('  '+rule)));
+}
+export function verifiedLintRules(rules) {
+  return Array.isArray(rules)?LINT_RULES.filter(rule=>rules.includes(rule)):[];
+}
+
+
 export function checkCard(c) {
   if (!c || !ID.test(c.id) || c.idBoard !== BOARD || c.closed !== false ||
       !Number.isSafeInteger(c.idShort) || c.idShort < 1 ||
