@@ -27,15 +27,20 @@ Branches:
 - preProd: preproduction.
 - dev: development.
 - agent/trello-*: automated development.
+- agent/trello-batch-*: sequential batches based on dev.
 
 ### Authorization
 
 Moving a Trello card to "Prêt IA" grants permission to:
-- Create a dedicated branch from dev.
-- Implement and validate the requested task.
-- Create local commits.
-- Push the dedicated agent/trello-* branch.
-- Open a Pull Request targeting dev.
+- Create a dedicated batch branch from dev.
+- Implement and validate each eligible card in Trello order, using earlier successful commits as the next base.
+- Create one local commit per successful ticket (no empty commit for an already-fixed card).
+- Push the batch branch and open one Pull Request targeting dev only after the eligible queue is exhausted.
+- Keep failed ticket changes in a verified local stash only if the diff is within the approved scope and no work can be lost. Otherwise stop for manual recovery.
+- Stop on quota or uncertain state. Do not retry Codex automatically.
+- Wait for manual merge and verified dev deployment before beginning another batch.
+- Use a separate docs/agent-tickets/trello-<idShort>-<suffix>.md journal per ticket; do not edit the shared progress file in batch mode.
+- Preserve individual commits by choosing a merge commit (not squash) when the maintainer merges the batch.
 
 GitHub write operations must be performed by the automation worker,
 not by Codex directly.
@@ -64,7 +69,8 @@ Request explicit approval before publishing changes involving:
 ### Validation
 
 - Run relevant tests and lint before publishing.
-- Stop if validation fails.
+- Block a failed ticket. Continue locally only after verifying the failed diff was safely preserved and the worktree is clean at the previous successful commit.
+- Never publish if the batch lint or final integrity validation fails.
 - Report the branch, commits, Pull Request URL and test results.
 - Never report deployment or functional validation as successful
   unless it has actually been verified.
@@ -165,7 +171,7 @@ prevents safe implementation.
 
 ## Persistent documentation
 
-Maintain docs/agent-progress.md with:
+Maintain docs/agent-progress.md (or the dedicated ticket journal in batch mode) with:
 
 - Current objective.
 - Current Git branch.
