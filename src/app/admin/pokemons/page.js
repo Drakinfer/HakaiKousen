@@ -22,6 +22,7 @@ import Aside from '@/app/components/Aside';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import PokemonFormModal from '@/app/components/modal/PokemonFormModal';
+import { assertFormResponse } from '@/app/components/modal/SubmissionModal';
 
 export default function PokemonsPage() {
   const { data: session, status } = useSession();
@@ -147,15 +148,6 @@ export default function PokemonsPage() {
     setOpenModal(false);
   };
 
-  const MAX_FILE_SIZE = 4.5 * 1024 * 1024;
-
-  function assertSize(file) {
-    if (!file) return;
-    if (file.size > MAX_FILE_SIZE) {
-      throw new Error('Image trop lourde (max 4,5 Mo).');
-    }
-  }
-
   const handleSubmitPokemon = async ({
     pokemon,
     pokemonGenerations,
@@ -178,12 +170,10 @@ export default function PokemonsPage() {
     fd.append('payload', JSON.stringify(payload));
 
     if (pokemon.mainPictureType === 'file' && pokemon.mainPictureFile) {
-      assertSize(pokemon.mainPictureFile);
       fd.append('mainPictureFile', pokemon.mainPictureFile);
     }
 
     if (pokemon.miniPictureType === 'file' && pokemon.miniPictureFile) {
-      assertSize(pokemon.miniPictureFile);
       fd.append('miniPictureFile', pokemon.miniPictureFile);
     }
 
@@ -192,11 +182,8 @@ export default function PokemonsPage() {
 
     const res = await fetch(url, { method, body: fd });
 
-    const raw = await res.text();
-    if (!res.ok) throw new Error(raw || 'Erreur API');
-
-    handleCloseModal();
-    handleSearch();
+    assertFormResponse(res);
+    handleSearch().catch(() => alert("L’enregistrement a réussi, mais l’affichage n’a pas pu être actualisé."));
   };
 
   return loading ? (
