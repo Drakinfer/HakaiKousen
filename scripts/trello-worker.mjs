@@ -1,12 +1,13 @@
 // HakaiKousen — pilote actif du ticket 55, étape 7.
 // Node.js 18+, Windows. Lancer depuis le projet habituel, pas le worktree.
-// Aucune opération Git d'écriture, aucune migration, aucun déploiement.
+// Développement local inchangé ; publication GitHub explicite du ticket 55 seulement.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import assert from 'node:assert/strict';
+import { PUBLISH_MODES, makeGitHub, publishPilot, publishSelfTest } from './trello-publish.mjs';
 
 const BOARD = '6897e4950e0e63645805995d';
 const CARD = '6abec6d2b34630bae91f13a2';
@@ -452,13 +453,46 @@ async function selfTest() {
   console.log('Tests hors ligne réussis : transitions, quota, erreur, arrêt, contrôle du tableau et absence de relance.');
 }
 
+// Publication du ticket déjà validé : ne pas utiliser verifyLocal(), réservé
+// au développement initial (BASE historique, aucun journal préexistant).
+async function runPublication(mode) {
+  if (fs.existsSync(lockDir())) fail('Verrou présent : vérifier le processus précédent.');
+  const verifyWorktree = () => {
+    if (normalizedPath(process.cwd()) !== normalizedPath(ROOT) ||
+        normalizedPath(git(['rev-parse', '--show-toplevel'])) !== normalizedPath(WORKTREE) ||
+        !fs.statSync(path.join(WORKTREE, '.git')).isFile()) fail('Worktree de publication inattendu.');
+    const common = dir => normalizedPath(git(['rev-parse', '--path-format=absolute', '--git-common-dir'], dir));
+    if (common(ROOT) !== common(WORKTREE)) fail('Dépôts Git différents.');
+  };
+  const checkNoEnv = () => {
+    if (fs.readdirSync(WORKTREE).some(f => /^\.env/i.test(f) && f.toLowerCase() !== '.env.example')) {
+      fail('Lint de publication sans identifiants : mettre les fichiers .env du worktree en lieu sûr.');
+    }
+  };
+  const gh = args => command('gh', args, {
+    cwd: WORKTREE, timeout: 90_000,
+    env: { ...safeEnv(), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' },
+  }, 'Commande GitHub échouée : inspecter les effets distants avant toute reprise.');
+  const work = async () => publishPilot({
+    mode, state: getState(), api: createApi(loadAuth()),
+    ids: { card: CARD, board: BOARD, worktree: WORKTREE, ...LIST },
+    github: makeGitHub({ git, gh, verifyWorktree, lint, checkNoEnv }),
+    save: saveState,
+  });
+  if (mode !== '--publish') return work();
+  acquireLock();
+  try { await work(); }
+  finally { fs.rmSync(lockDir(), { recursive: true, force: true }); }
+}
+
 async function main() {
   const [mode = '--help', ...rest] = process.argv.slice(2);
-  if (rest.length || !['--help','--self-test','--preflight','--status','--run-once','--watch'].includes(mode)) fail('Option inconnue.');
-  if (mode === '--help') return console.log('Pilote 55 : --self-test | --preflight | --status | --run-once | --watch');
-  if (mode === '--self-test') return selfTest();
+  if (rest.length || !['--help','--self-test','--preflight','--status','--run-once','--watch', ...PUBLISH_MODES].includes(mode)) fail('Option inconnue.');
+  if (mode === '--help') return console.log('Pilote 55 : --self-test | --preflight | --status | --run-once | --watch | --publish-dry-run | --publish | --publish-status');
+  if (mode === '--self-test') { await selfTest(); return publishSelfTest(); }
   if (process.platform !== 'win32') fail('Ce pilote nécessite Windows.');
   if (mode === '--status') return showState();
+  if (PUBLISH_MODES.includes(mode)) return runPublication(mode);
 
   if (getState() || fs.existsSync(lockDir())) fail('Pilote déjà commencé ou verrou présent. Utiliser --status : aucune reprise automatique.');
   const local = verifyLocal();
