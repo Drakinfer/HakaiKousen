@@ -7,6 +7,8 @@ export const LIST = Object.freeze({
   running: '6897e4a57436e6e1df6706f5',
   blocked: '6b25b405aa12d88c7077cd46',
   review: '6897e4a965003a60a5dbb1c4',
+  validated: '68eacfea1f73e7814809778d',
+  done: '6897e4aba21d99c43d6a6f3f',
 });
 export const REPO = 'Drakinfer/HakaiKousen';
 export const ID = /^[a-f0-9]{24}$/;
@@ -41,20 +43,23 @@ export function branchOf(c) {
 }
 export function assertJob(s) {
   if (!s || !ID.test(s.cardId) || !Number.isSafeInteger(s.idShort) || s.idShort < 1 ||
-      s.branch !== 'agent/trello-' + s.idShort + '-' + s.cardId.slice(-6) ||
+      (s.batchId ? !/^\d{8}-\d{6}-[a-f0-9]{6}$/.test(s.batchId) || s.branch !== 'agent/trello-batch-' + s.batchId : s.branch !== 'agent/trello-' + s.idShort + '-' + s.cardId.slice(-6)) ||
       !SHA.test(s.base) || !Array.isArray(s.history)) fail('Journal de ticket invalide.');
 }
-export function allowedFile(f) {
-  if (f === 'docs/agent-progress.md') return true;
+export function jobDocPath(job) {
+  return job?.batchId ? 'docs/agent-tickets/trello-' + job.idShort + '-' + job.cardId.slice(-6) + '.md' : 'docs/agent-progress.md';
+}
+export function allowedFile(f, job) {
+  if (f === jobDocPath(job)) return true;
   if (typeof f !== 'string' || !/^src\/[A-Za-z0-9_@().\[\] /+-]+\.(?:js|jsx|ts|tsx|css|scss|sass|json)$/i.test(f) ||
       f.split('/').some(s => !s || s === '.' || s === '..' || s.startsWith('.'))) return false;
   // Les tâches touchant l'authentification, les API ou les services restent manuelles.
   return !/(?:^|[\/._-])(?:api|auth(?:entication|orization)?|nextauth|security|middleware|login|register|signup|password|reset|session|jwt|token|secrets?|credentials?|users?|permissions?|roles?|prisma|database|neon|resend|blob|vercel)(?:[\/._-]|$)/i.test(f);
 }
-export function checkFiles(files) {
+export function checkFiles(files, job, { allowDocOnly=false }={}) {
   if (!Array.isArray(files) || !files.length || files.length > 20 ||
-      new Set(files).size !== files.length || files.some(f => !allowedFile(f)) ||
-      !files.some(f => f.startsWith('src/'))) fail('Diff hors périmètre UI : validation humaine requise.');
+      new Set(files).size !== files.length || files.some(f => !allowedFile(f,job)) ||
+      (!allowDocOnly && !files.some(f => f.startsWith('src/')))) fail('Diff hors périmètre UI : validation humaine requise.');
 }
 export function checkTextDiff(diff) {
   // Garde conservatrice, non exhaustive. Ne pas publier des modifications de sécurité ou de services.
