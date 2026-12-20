@@ -42,3 +42,10 @@ Objectif de la session sur `feat/agent` — vérifier la configuration de l’ag
 - À la vérification initiale, les liens précédent et suivant de la fiche admin ouvraient tous deux le Pokédex public. Dans `src/app/admin/pokemons/[id]/page.js`, ils ouvrent désormais `/admin/pokemons/[id]` avec l’identifiant du Pokémon voisin. Les liens publics restent identiques à HEAD.
 - Les assertions locales sur les quatre destinations avec des identifiants fictifs et `git diff --check` réussissent. ESLint sur les deux fiches signale 0 erreur et 10 avertissements préexistants. Aucune opération sur la base de données.
 - Étapes restantes. Le worker vérifiera le lint indépendamment. La validation visuelle dans le navigateur reste manuelle.
+
+## Ticket Trello « 36 - Page d’erreur » sur `agent/trello-57-ebca9a`
+
+- Objectif atteint. `src/app/not-found.js`, `src/app/error.js` et `src/app/global-error.js` personnalisent la 404 et les erreurs de rendu, y compris celles du layout racine. `src/app/components/ErrorPage.jsx` fournit la présentation commune et le lien vers l’accueil.
+- Les vues d’erreur affichent un message générique. Le bouton Réessayer actualise le segment ou recharge le document si le layout racine a échoué.
+- Les assertions locales de rendu et de nouvelle tentative réussissent avec un routeur simulé. ESLint relève 0 erreur sur `src` et 28 avertissements hors des quatre fichiers ajoutés. Le lint ciblé ne relève aucun avertissement.
+- Aucune opération sur la base de données. Le rendu dans le navigateur et le déclenchement par Next.js restent à vérifier. Le worker vérifiera le lint indépendamment.
