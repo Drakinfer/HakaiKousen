@@ -42,7 +42,8 @@ export default function Modal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full px-3 py-1 text-sm text-white hover:bg-slate-100 hover:text-slate-800"
+            disabled={!onClose}
+            className="rounded-full px-3 py-1 text-sm text-white enabled:hover:bg-slate-100 enabled:hover:text-slate-800 disabled:opacity-60"
           >
             ✕
           </button>

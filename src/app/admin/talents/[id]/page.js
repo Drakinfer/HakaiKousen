@@ -11,6 +11,7 @@ import Aside from '@/app/components/Aside';
 import TalentDetails from '@/app/components/talents/TalentDetails';
 import { fetchTalent } from '@/lib/fetch';
 import TalentFormModal from '@/app/components/modal/TalentFormModal';
+import { assertFormResponse } from '@/app/components/modal/SubmissionModal';
 import { useSession } from 'next-auth/react';
 
 export default function AdminTalentPage() {
@@ -80,19 +81,14 @@ export default function AdminTalentPage() {
   };
 
   const handleSubmitEdit = async (payload) => {
+    const res = await fetch(`/api/talents/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    assertFormResponse(res);
+
     try {
-      const res = await fetch(`/api/talents/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-
-      if (!res.ok) {
-        console.error('Erreur API', await res.text());
-        alert('Erreur lors de la mise à jour du talent');
-        return;
-      }
-
       const data = await res.json();
       const t = data.talent;
 
@@ -114,8 +110,8 @@ export default function AdminTalentPage() {
         setGenerations(uniqueGenerations);
       }
     } catch (error) {
-      console.error('Erreur lors de la mise à jour du talent', error);
-      alert('Erreur lors de la mise à jour du talent');
+      console.error(error);
+      alert("L’enregistrement a réussi, mais l’affichage n’a pas pu être actualisé.");
     }
   };
 

@@ -11,6 +11,7 @@ import TalentFilter from '@/app/components/filters/TalentFilters';
 import TalentTable from '@/app/components/TalentsTable';
 import { fetchTalents } from '@/lib/fetch';
 import TalentFormModal from '@/app/components/modal/TalentFormModal';
+import { assertFormResponse } from '@/app/components/modal/SubmissionModal';
 
 export default function AdminTalentsPage() {
   const { data: session, status } = useSession();
@@ -36,16 +37,14 @@ export default function AdminTalentsPage() {
   };
 
   const handleSubmitTalent = async (payload) => {
-    await fetch('/api/talents', {
+    const res = await fetch('/api/talents', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
 
-    handleCloseModal();
-
-    let t = await fetchTalents(nameFilter);
-    setTalents(t);
+    assertFormResponse(res);
+    handleSearch().catch(() => alert("L’enregistrement a réussi, mais l’affichage n’a pas pu être actualisé."));
   };
 
   useEffect(() => {

@@ -103,11 +103,6 @@ export default function AttackForm({
     if (typeof onSuccess === 'function') {
       onSuccess(payload);
     }
-
-    if (!isEdit) {
-      setName('');
-      setAttackGenerations([]);
-    }
   };
 
   return (
@@ -116,7 +111,7 @@ export default function AttackForm({
       className="space-y-4 max-h-[80vh] pr-1"
     >
       {error && (
-        <p className="text-red-600 text-sm">
+        <p role="alert" className="text-red-600 text-sm">
           {error}
         </p>
       )}

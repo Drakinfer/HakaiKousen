@@ -1,10 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import Modal from '@/app/components/Modal';
+import SubmissionModal, { FormSubmissionError } from './SubmissionModal';
 import TalentForm from '../form/TalentForm';
 import { fetchGenerations } from '@/lib/fetch';
-import Loading from '../Loading';
 
 export default function TalentFormModal({
   isOpen,
@@ -14,11 +13,11 @@ export default function TalentFormModal({
 }) {
   const title = initialTalent ? 'Modifier un talent' : 'Créer un talent';
   const [generations, setGenerations] = useState([]);
-  const [localLoading, setLocalLoading] = useState(false);
-
-  const handleSubmit = async (payload) => {
-    await onSubmit(payload);
-    onClose();
+  const handleSubmit = (payload) => {
+    if (!payload.name) {
+      throw new FormSubmissionError('Le nom du talent est obligatoire.');
+    }
+    return onSubmit(payload);
   };
 
   useEffect(() => {
@@ -37,25 +36,24 @@ export default function TalentFormModal({
     loadGenerations();
   }, [isOpen]);
 
+  if (!isOpen) return null;
+
   return (
-    <Modal
+    <SubmissionModal
       isOpen={isOpen}
       onClose={onClose}
+      onSubmit={handleSubmit}
       title={title}
       size="lg"
     >
-      {localLoading && (
-        <Loading/>
-      )}
-
-      {!localLoading && (
+      {(submit) => (
         <TalentForm
           initialTalent={initialTalent}
           generations={generations}
-          onSubmit={handleSubmit}
+          onSubmit={submit}
           onCancel={onClose}
         />
       )}
-    </Modal>
+    </SubmissionModal>
   );
 }

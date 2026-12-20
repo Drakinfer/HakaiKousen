@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import Modal from '@/app/components/Modal';
+import SubmissionModal from './SubmissionModal';
 import AttackForm from '@/app/components/form/AttackForm';
 import { fetchGenerations, fetchTypes } from '@/lib/fetch';
 import Loading from '../Loading';
@@ -51,20 +51,14 @@ export default function AttackFormModal({
 
   const isEdit = !!attack;
 
-  const handleSuccess = async (payload) => {
-    if (typeof onAttackSaved === 'function') {
-      await onAttackSaved(payload);
-    }
-    onClose();
-  };
-
   return (
-    <Modal
+    <SubmissionModal
       isOpen={isOpen}
       onClose={onClose}
+      onSubmit={onAttackSaved}
       title={isEdit ? `Modifier l'attaque ${attack.name}` : 'Ajouter une attaque'}
     >
-      {localLoading ? (
+      {(submit) => localLoading ? (
         <Loading />
       ) : (
         <AttackForm
@@ -72,9 +66,9 @@ export default function AttackFormModal({
           generations={generations}
           mode={isEdit ? 'edit' : 'create'}
           attack={attack}
-          onSuccess={handleSuccess}
+          onSuccess={submit}
         />
       )}
-    </Modal>
+    </SubmissionModal>
   );
 }

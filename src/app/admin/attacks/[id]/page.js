@@ -10,6 +10,7 @@ import Loading from '@/app/components/Loading';
 import Aside from '@/app/components/Aside';
 import AttackDetails from '@/app/components/attacks/AttackDetails';
 import AttackFormModal from '@/app/components/modal/AttackFormModal';
+import { assertFormResponse } from '@/app/components/modal/SubmissionModal';
 import { fetchAttack } from '@/lib/fetch';
 import { useSession } from 'next-auth/react';
 
@@ -63,33 +64,15 @@ export default function AttackPage() {
   };
 
   const handleSubmitEdit = async (payload) => {
+    const res = await fetch(`/api/attacks/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    assertFormResponse(res);
+
     try {
-      const res = await fetch(`/api/attacks/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-
-      const rawText = await res.text();
-
-      if (!res.ok) {
-        console.error('Erreur API PUT /api/attacks/[id] :', rawText);
-        alert("Erreur lors de la mise à jour de l'attaque");
-        return;
-      }
-
-      let data;
-      try {
-        data = JSON.parse(rawText);
-      } catch (e) {
-        console.error(
-          'Réponse JSON invalide pour PUT /api/attacks/[id] :',
-          rawText,
-        );
-        alert("Réponse serveur invalide lors de la mise à jour de l'attaque");
-        return;
-      }
-
+      const data = await res.json();
       const a = data.attack;
 
       setAttack(a);
@@ -115,8 +98,8 @@ export default function AttackPage() {
         setGenerations([]);
       }
     } catch (error) {
-      console.error("Erreur lors de la mise à jour de l'attaque", error);
-      alert('Erreur lors de la mise à jour');
+      console.error(error);
+      alert("L’enregistrement a réussi, mais l’affichage n’a pas pu être actualisé.");
     }
   };
 

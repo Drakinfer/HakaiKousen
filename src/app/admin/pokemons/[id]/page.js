@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Information from '@/app/components/pokemon/Information';
@@ -11,6 +11,7 @@ import Locations from '@/app/components/pokemon/Locations';
 import Loading from '@/app/components/Loading';
 import Aside from '@/app/components/Aside';
 import PokemonFormModal from '@/app/components/modal/PokemonFormModal';
+import { assertFormResponse } from '@/app/components/modal/SubmissionModal';
 import {
   faArrowLeft,
   faSquarePen,
@@ -29,6 +30,10 @@ import { useSession } from 'next-auth/react';
 
 export default function PokemonPage() {
   const { id } = useParams();
+  return <PokemonDetails key={id} id={id} />;
+}
+
+function PokemonDetails({ id }) {
   const { data: session, status } = useSession();
   const router = useRouter();
   const [pokemon, setPokemon] = useState(null);
@@ -50,6 +55,11 @@ export default function PokemonPage() {
   const [attacks, setAttacks] = useState([]);
   const [competences, setCompetences] = useState([]);
   const [locations, setLocations] = useState([]);
+
+  const editInitialData = useMemo(
+    () => pokemon && { pokemon, pokemonGenerations: pokemon.pokemonGenerations },
+    [pokemon],
+  );
 
   const isAdmin = session?.user?.role == 'ADMIN';
 
@@ -138,15 +148,6 @@ export default function PokemonPage() {
     setIsEditModalOpen(false);
   };
 
-  const MAX_FILE_SIZE = 4.5 * 1024 * 1024;
-
-  function assertSize(file) {
-    if (!file) return;
-    if (file.size > MAX_FILE_SIZE) {
-      throw new Error('Image trop lourde (max 4,5 Mo).');
-    }
-  }
-
   const handleSubmitEdit = async (payloadOrPokemon, pgArg, compArg, locArg) => {
     const normalized =
       payloadOrPokemon &&
@@ -169,9 +170,7 @@ export default function PokemonPage() {
     const { pokemon, pokemonGenerations, competences, locations } = normalized;
 
     if (!pokemon || typeof pokemon !== 'object') {
-      console.error('handleSubmitEdit: pokemon invalide', pokemon);
-      alert('Erreur : données Pokémon invalides.');
-      return;
+      throw new Error('Données Pokémon invalides.');
     }
 
     const fd = new FormData();
@@ -179,6 +178,7 @@ export default function PokemonPage() {
     const payload = {
       pokemon: {
         ...pokemon,
+        id: Number(id),
         mainPictureFile: undefined,
         miniPictureFile: undefined,
       },
@@ -187,33 +187,23 @@ export default function PokemonPage() {
       locations,
     };
 
+    fd.append('payload', JSON.stringify(payload));
+
+    if (pokemon.mainPictureType === 'file' && pokemon.mainPictureFile) {
+      fd.append('mainPictureFile', pokemon.mainPictureFile);
+    }
+
+    if (pokemon.miniPictureType === 'file' && pokemon.miniPictureFile) {
+      fd.append('miniPictureFile', pokemon.miniPictureFile);
+    }
+
+    const res = await fetch(`/api/pokemons/${id}`, {
+      method: 'PUT',
+      body: fd,
+    });
+    assertFormResponse(res);
+
     try {
-      fd.append('payload', JSON.stringify(payload));
-
-      if (pokemon.mainPictureType === 'file' && pokemon.mainPictureFile) {
-        assertSize(pokemon.mainPictureFile);
-        fd.append('mainPictureFile', pokemon.mainPictureFile);
-      }
-
-      if (pokemon.miniPictureType === 'file' && pokemon.miniPictureFile) {
-        assertSize(pokemon.miniPictureFile);
-        fd.append('miniPictureFile', pokemon.miniPictureFile);
-      }
-
-      const res = await fetch(`/api/pokemons/${id}`, {
-        method: 'PUT',
-        body: fd,
-      });
-
-      const rawText = await res.text();
-      console.log(res);
-
-      if (!res.ok) {
-        console.error('Erreur API PUT /api/pokemons/[id] :', rawText);
-        alert('Erreur lors de la mise à jour du pokemon');
-        return;
-      }
-
       const result = await fetchPokemon(id);
 
       setPokemon(result.pokemon);
@@ -223,10 +213,8 @@ export default function PokemonPage() {
       setPreviousPokemon(result.previousPokemon);
       setNextPokemon(result.nextPokemon);
     } catch (error) {
-      console.error('Erreur lors de la mise à jour du pokemon', error);
-      alert('Erreur lors de la mise à jour du pokemon');
-    } finally {
-      setIsEditModalOpen(false);
+      console.error(error);
+      alert("L’enregistrement a réussi, mais l’affichage n’a pas pu être actualisé.");
     }
   };
 
@@ -518,10 +506,7 @@ export default function PokemonPage() {
             isOpen={isEditModalOpen}
             onClose={handleCloseModal}
             mode={'edit'}
-            initialData={{
-              pokemon: pokemon,
-              pokemonGenerations: pokemon.pokemonGenerations,
-            }}
+            initialData={editInitialData}
             onSubmit={handleSubmitEdit}
             generations={generationOptions}
             types={types}
