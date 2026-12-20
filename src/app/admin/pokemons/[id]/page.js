@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Information from '@/app/components/pokemon/Information';
@@ -30,6 +30,10 @@ import { useSession } from 'next-auth/react';
 
 export default function PokemonPage() {
   const { id } = useParams();
+  return <PokemonDetails key={id} id={id} />;
+}
+
+function PokemonDetails({ id }) {
   const { data: session, status } = useSession();
   const router = useRouter();
   const [pokemon, setPokemon] = useState(null);
@@ -51,6 +55,11 @@ export default function PokemonPage() {
   const [attacks, setAttacks] = useState([]);
   const [competences, setCompetences] = useState([]);
   const [locations, setLocations] = useState([]);
+
+  const editInitialData = useMemo(
+    () => pokemon && { pokemon, pokemonGenerations: pokemon.pokemonGenerations },
+    [pokemon],
+  );
 
   const isAdmin = session?.user?.role == 'ADMIN';
 
@@ -169,6 +178,7 @@ export default function PokemonPage() {
     const payload = {
       pokemon: {
         ...pokemon,
+        id: Number(id),
         mainPictureFile: undefined,
         miniPictureFile: undefined,
       },
@@ -496,10 +506,7 @@ export default function PokemonPage() {
             isOpen={isEditModalOpen}
             onClose={handleCloseModal}
             mode={'edit'}
-            initialData={{
-              pokemon: pokemon,
-              pokemonGenerations: pokemon.pokemonGenerations,
-            }}
+            initialData={editInitialData}
             onSubmit={handleSubmitEdit}
             generations={generationOptions}
             types={types}
